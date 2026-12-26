@@ -29,7 +29,7 @@ internal static class MailRules {
             findings.Add("Repeated name (not proof of duplicate behavior): "+string.Join(" | ",group.Select(f=>$"#{f.Order} {f.Name}")));
         int missing=list.Count(f=>f.Sieve==null);
         if(missing>0)findings.Add($"{missing} filter definition(s) not read; analysis incomplete.");
-        if(findings.Count==0)findings.Add("No exact-script duplicates found in the definitions read. Semantic overlaps have not been analyzed.");
+        if(findings.Count==0)findings.Add("No exact-script duplicates found. See Merge review for conservative adjacent same-action candidates; other semantic overlaps are not yet analyzed.");
         return findings.ToArray();
     }
     public static void Tests(){
@@ -130,6 +130,11 @@ internal sealed class MainForm:Form {
     readonly DataGridView filters=Grid("Order","Filter","State","Definition");
     readonly DataGridView folders=Grid("Folder","Path (if exposed)");
     readonly DataGridView labels=Grid("Label","Color (if exposed)");
+    readonly DataGridView merges=Grid("Suggested filter","Original rules","Positions","Status");
+    readonly TextBox mergeDetails=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,Font=new Font("Consolas",10)};
+    readonly Label mergeSummary=new(){Dock=DockStyle.Top,Height=46,Padding=new Padding(10,8,0,0),Text="Read all definitions to review consolidation candidates."};
+    bool definitionsVerified=false;
+    MergeReview? mergeReview;
     readonly TextBox findings=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,WordWrap=true};
     readonly TextBox details=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,Font=new Font("Consolas",10)};
     readonly Label status=new(){AutoSize=false,Dock=DockStyle.Bottom,Height=42,Padding=new Padding(12,10,6,0),Text="Not connected. Open Proton connection to sign in."};
@@ -156,6 +161,10 @@ internal sealed class MainForm:Form {
         var split=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,SplitterDistance=275};
         split.Panel1.Controls.Add(filters);split.Panel2.Controls.Add(details);
         AddTab("Filters",split);AddTab("Folders",folders);AddTab("Labels",labels);AddTab("Analysis",findings);
+        var mergePanel=new Panel{Dock=DockStyle.Fill};
+        var mergeSplit=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,SplitterDistance=160};
+        mergeSplit.Panel1.Controls.Add(merges);mergeSplit.Panel2.Controls.Add(mergeDetails);mergePanel.Controls.Add(mergeSplit);mergePanel.Controls.Add(mergeSummary);AddTab("Merge review",mergePanel);
+        merges.SelectionChanged+=(s,e)=>{if(merges.SelectedRows.Count!=1||merges.SelectedRows[0].Tag is not MergeCandidate m){mergeDetails.Clear();return;}mergeDetails.Text="DRAFT ONLY - not applied or server-validated."+Environment.NewLine+"Keep position "+m.Members.First().Order+"; review the full adjacent range. Original rules remain unchanged."+Environment.NewLine+Environment.NewLine+string.Join(Environment.NewLine,m.Members.Select(f=>$"#{f.Order} {f.Name}"))+Environment.NewLine+Environment.NewLine+m.Draft;};
         filters.SelectionChanged+=(s,e)=>{details.Text=filters.SelectedRows.Count==1&&filters.SelectedRows[0].Tag is FilterEntry row?row.Sieve??"Definition not captured. Use Read filter definitions from the connection tab.":"";};
         connection.Controls.Add(web);connection.Controls.Add(commands);
         Button Add(string text,Func<Task> action){var b=new Button{Text=text,AutoSize=true,MinimumSize=new(120,38),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(64,49,105),ForeColor=Color.White};b.FlatAppearance.BorderColor=Color.FromArgb(108,86,160);b.Click+=async(s,e)=>await Guard(action);commands.Controls.Add(b);return b;}
@@ -163,7 +172,7 @@ internal sealed class MainForm:Form {
         Add("Read current settings",CaptureCurrent);Add("Read filter definitions",CaptureDefinitions);Add("View inventory",()=>{tabs.SelectedTab=inventory;return Task.CompletedTask;});
         FormClosing+=(s,e)=>closing=true;
         if(!fixture) Shown+=async(s,e)=>{tabs.SelectedTab=connection;await Guard(Initialize);if(liveProof&&initialized)await Guard(LiveProof);};
-        else {data=[new("fixture-a","Example bills",true,1,"if true { keep; }"),new("fixture-b","Example invoices",true,2,"if true { keep; }")];folderData=[new("Receipts","Receipts")];labelData=[new("Example",null)];UpdateInventory();}
+        else {definitionsVerified=true;data=[new("fixture-a","Example: bills",true,1,"require \"fileinto\"; if true { fileinto \"Example\"; }"),new("fixture-b","Example: invoices",true,2,"require \"fileinto\"; if true { fileinto \"Example\"; }")];folderData=[new("Receipts","Receipts")];labelData=[new("Example",null)];UpdateInventory();}
     }
     void AddTab(string name,Control c){var p=new TabPage(name){BackColor=BackColor,ForeColor=ForeColor};p.Controls.Add(c);inventoryTabs.TabPages.Add(p);}
     void Say(string s){status.Text=s;}
@@ -196,7 +205,7 @@ internal sealed class MainForm:Form {
         if(web.Source==null)throw new InvalidOperationException("Open Proton settings first.");
         if(MailRules.IsSettings(web.Source,"filters")){
             var r=await Read<Result>(Scripts.FilterList,"filters");if(!r.Ok)throw new Exception(r.Error);
-            data=(r.Filters??[]).ToList();Say($"Read {data.Count} ordered filters; definitions not captured. No mail or rule changed.");
+            definitionsVerified=false;data=(r.Filters??[]).ToList();Say($"Read {data.Count} ordered filters; definitions not captured. No mail or rule changed.");
         }else if(MailRules.IsSettings(web.Source,"folders-labels")){
             var r=await Read<Result>(Scripts.FolderList,"folders-labels");if(!r.Ok)throw new Exception(r.Error);
             folderData=r.Folders??[];labelData=r.Labels??[];Say($"Read {folderData.Length} visible folders and {labelData.Length} labels. Expand nested folders and read again for additional visible rows.");
@@ -212,7 +221,7 @@ internal sealed class MainForm:Form {
         if(web.Source==null||!MailRules.IsSettings(web.Source,"filters"))throw new InvalidOperationException("Open Filters on the connection tab first.");
         var baseline=await Read<Result>(Scripts.FilterList,"filters");
         if(!baseline.Ok)throw new Exception(baseline.Error);
-        data=(baseline.Filters??[]).ToList();UpdateInventory();
+        definitionsVerified=false;data=(baseline.Filters??[]).ToList();UpdateInventory();
         for(int i=0;i<data.Count&&!closing;i++){
             var f=data[i];Say($"Reading filter definition {i+1} of {data.Count}. Do not edit the Proton window during the scan.");
             var menu=await Read<Capture>(Scripts.OpenMenu(f),"filters");if(!menu.Ok)throw new Exception(menu.Error);
@@ -226,13 +235,20 @@ internal sealed class MainForm:Form {
         }
         var after=await Read<Result>(Scripts.FilterList,"filters");
         if(!after.Ok||!(after.Filters??[]).Select(x=>(x.Id,x.Name,x.Enabled,x.Order)).SequenceEqual(data.Select(x=>(x.Id,x.Name,x.Enabled,x.Order)))){data.Clear();UpdateInventory();throw new Exception("Filter list changed during scan. Results discarded.");}
-        UpdateInventory();tabs.SelectedTab=inventory;Say($"Read {data.Count} filter definitions. No filter was saved or applied.");
+        definitionsVerified=true;UpdateInventory();tabs.SelectedTab=inventory;Say($"Read {data.Count} filter definitions. No filter was saved or applied.");
     }
     void UpdateInventory(){
         filters.Rows.Clear();foreach(var f in data){int idx=filters.Rows.Add(f.Order,f.Name,f.Enabled?"Enabled":"Disabled",f.Sieve!=null?"Captured":"Not read");filters.Rows[idx].Tag=f;}
         folders.Rows.Clear();foreach(var f in folderData)folders.Rows.Add(f.Name,f.Path??"Not exposed");
         labels.Rows.Clear();foreach(var l in labelData)labels.Rows.Add(l.Name,l.Color??"Not exposed");
         findings.Text=string.Join(Environment.NewLine+Environment.NewLine,MailRules.Analyze(data));
+        merges.Rows.Clear();mergeDetails.Clear();
+        if(definitionsVerified){
+            mergeReview=SieveMerge.Review(data);
+            foreach(var m in mergeReview.Candidates){var idx=merges.Rows.Add(m.Name,m.Members.Length,$"{m.Members.First().Order}-{m.Members.Last().Order}",m.Enabled?"Enabled draft":"Disabled draft");merges.Rows[idx].Tag=m;}
+            mergeSummary.Text=$"Draft candidates: {mergeReview.Candidates.Length} | {mergeReview.Parsed} recognized | {mergeReview.Unsupported} unsupported | {mergeReview.Missing} missing. Review only; no changes.";
+            if(merges.Rows.Count==0)mergeDetails.Text="No adjacent, compatible rules in the supported subset. "+string.Join("; ",mergeReview.Reasons.Select(x=>$"{x.Value} {x.Key}"))+".";
+        }else{mergeReview=null;mergeSummary.Text="Read all filter definitions and verify the unchanged filter order before previewing merges.";}
         summary.Text=$"Captured | {data.Count} filters ({data.Count(x=>x.Sieve!=null)} definitions) | {folderData.Length} visible folders | {labelData.Length} labels. Local session only.";
     }
     async Task LiveProof(){
@@ -258,17 +274,18 @@ internal sealed class MainForm:Form {
             if(i==39)throw new Exception("Folders and labels not ready.");
             await Task.Delay(400);
         }
-        var receipt=new {utc=DateTimeOffset.UtcNow,filters=data.Count,definitions=data.Count(x=>x.Sieve!=null),visibleFolders=folderData.Length,labels=labelData.Length};
-        var dst=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ProtonCompanion","proof-receipt.json");
+        var review=SieveMerge.Review(data);
+        var receipt=new {utc=DateTimeOffset.UtcNow,filters=data.Count,definitions=data.Count(x=>x.Sieve!=null),visibleFolders=folderData.Length,labels=labelData.Length,parsed=review.Parsed,missing=review.Missing,unsupported=review.Unsupported,reasons=review.Reasons,candidates=review.Candidates.Select(c=>new {members=c.Members.Length,newsletter=c.Name.Equals("Newsletter",StringComparison.OrdinalIgnoreCase),first=c.Members.First().Order,last=c.Members.Last().Order,enabled=c.Enabled}).ToArray()};
+        var dst=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ProtonCompanion","merge-proof-receipt.json");
         File.WriteAllText(dst,JsonSerializer.Serialize(receipt));
-        Say($"Verified {receipt.filters} filters, {receipt.definitions} definitions, {receipt.visibleFolders} visible folders and {receipt.labels} labels; no changes saved.");
+        Say($"Verified {receipt.filters} filters, {receipt.definitions} definitions, {receipt.visibleFolders} visible folders and {receipt.labels} labels; no changes saved.");inventoryTabs.SelectedIndex=4;
         tabs.SelectedTab=inventory;
     }
-    public bool SmokeCheck()=>filters.Rows.Count==2&&folders.Rows.Count==1&&labels.Rows.Count==1&&findings.Text.Contains("exact-script duplicates");
+    public bool SmokeCheck()=>filters.Rows.Count==2&&folders.Rows.Count==1&&labels.Rows.Count==1&&findings.Text.Contains("exact-script duplicates")&&merges.Rows.Count==1;
 }
 internal static class Program {
     [STAThread] static void Main(string[] args){
-        if(args.Contains("--self-test")){MailRules.Tests();return;}
+        if(args.Contains("--self-test")){MailRules.Tests();SieveMerge.Tests();return;}
         ApplicationConfiguration.Initialize();
         if(args.Contains("--ui-smoke")){using var f=new MainForm(true);f.Show();Application.DoEvents();if(!f.SmokeCheck())throw new Exception("Smoke checks failed");Console.WriteLine("Synthetic inventory presentation passed.");f.Close();return;}
         Application.Run(new MainForm(liveProof:args.Contains("--live-proof")));
