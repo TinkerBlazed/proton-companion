@@ -92,16 +92,16 @@ internal sealed partial class MainForm {
     bool mergeTransaction;
     void AddMergeActions(Panel panel){
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new Padding(8)};
-        buttons.Controls.Add(applyMerge);buttons.Controls.Add(restoreMerge);
+        buttons.Controls.Add(applyMerge);buttons.Controls.Add(restoreMerge);buttons.Controls.Add(cleanupMerge);
         panel.Controls.Add(buttons);buttons.BringToFront();
         applyMerge.Click+=async(s,e)=>await Guard(ApplySelected);
-        restoreMerge.Click+=async(s,e)=>await Guard(RestoreSelected);
+        restoreMerge.Click+=async(s,e)=>await Guard(RestoreSelected);cleanupMerge.Click+=async(s,e)=>await Guard(CleanupSelected);
         merges.SelectionChanged+=(s,e)=>RefreshMergeButtons();
         FormClosing+=(s,e)=>{if(mergeTransaction){e.Cancel=true;closing=false;Say("Please wait for the merge or restore to finish.");}};
     }
     void RefreshMergeButtons(){
         applyMerge.Enabled=initialized&&!busy&&definitionsVerified&&merges.SelectedRows.Count==1&&merges.SelectedRows[0].Tag is MergeCandidate m&&m.Enabled;
-        restoreMerge.Enabled=initialized&&!busy;
+        restoreMerge.Enabled=initialized&&!busy;cleanupMerge.Enabled=initialized&&!busy;
     }
     void ConfirmRoute(){
         if(web.Source==null||transactionRoute==null||web.Source.GetLeftPart(UriPartial.Path)!=transactionRoute)throw new InvalidOperationException("The Proton account or settings page changed. Stopped; use the saved recovery file if needed.");
@@ -219,11 +219,18 @@ if(b.length!==1)return {ok:false,error:'Proton discard confirmation unavailable'
         using var choose=new OpenFileDialog{Title="Select the encrypted merge recovery file",Filter="Proton Companion recovery (*.pcbackup)|*.pcbackup",InitialDirectory=MergeSafety.DirectoryPath};
         if(choose.ShowDialog(this)!=DialogResult.OK)return;
         var b=MergeSafety.Load(choose.FileName);
-        if(MessageBox.Show(this,$"Restore the {b.Candidate.Members.Length} original rules from this recovery file? The current rules must match the saved original or the expected combined state. No existing messages are processed.","Confirm recovery",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        if(MessageBox.Show(this,$"Restore the {b.Candidate.Members.Length} original rules from this recovery file? Deleted originals will be recreated with new IDs in their original positions. The current rules must match the saved original or expected merged state. No existing messages are processed.","Confirm recovery",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         mergeTransaction=true;web.Enabled=false;
         try{
             var actual=await Fresh(b.AccountRoute);
-            if(!MergeSafety.Recoverable(b,actual))throw new InvalidOperationException("Filter list or definitions no longer match the recorded merge. No restoration performed.");
+                        if(!MergeSafety.Recoverable(b,actual)){
+                var adapted=CleanupSafety.RebaseOrder(b,actual);
+                if(adapted!=null&&!MergeSafety.SameList(b.Original,adapted.Original)){
+                    if(MessageBox.Show(this,"Unrelated filters have been reordered outside this merge. Preserve their present order during restoration? A fresh encrypted recovery file will retain that order.","Preserve current unrelated order",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                    b=adapted;MergeSafety.Save(b);
+                }
+                if(!MergeSafety.Recoverable(b,actual)){await RestoreDeleted(b,actual);return;}
+            }
             foreach(var member in b.Candidate.Members.Skip(1)){
                 var f=actual[member.Order-1];if(!f.Enabled){await ToggleExact(f,actual);actual=actual.Select(x=>x.Id==f.Id?x with{Enabled=true}:x).ToArray();}
             }
