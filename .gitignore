@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/*.user
+.vs/
+.env
+.env.*
+BrowserProfile/
+*.sieve
+*.log
+proof-receipt.json
+inventory*.json
+*.png
