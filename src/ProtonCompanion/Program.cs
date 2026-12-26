@@ -151,7 +151,7 @@ internal sealed partial class MainForm:Form {
         g.DefaultCellStyle.BackColor=Color.FromArgb(45,45,55);g.DefaultCellStyle.ForeColor=Color.White;g.DefaultCellStyle.SelectionBackColor=Color.FromArgb(82,52,150);g.DefaultCellStyle.SelectionForeColor=Color.White;g.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(54,52,66);g.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;g.GridColor=Color.FromArgb(73,70,83);
         return g;
     }
-    public MainForm(bool fixture=false,bool liveProof=false,bool stageProof=false,bool cleanupProof=false){
+    public MainForm(bool fixture=false,bool liveProof=false,bool stageProof=false,bool cleanupProof=false,string[]? manualProof=null){
         Text="Proton Companion | Mail proof of concept";Size=new(1180,790);MinimumSize=new(860,580);StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(31,30,39);ForeColor=Color.White;
         var h=new Label{Text="Proton Companion",Font=new Font("Segoe UI Semibold",21),Dock=DockStyle.Top,Height=52,Padding=new Padding(12,9,0,0)};
@@ -164,14 +164,14 @@ internal sealed partial class MainForm:Form {
         var mergePanel=new Panel{Dock=DockStyle.Fill};
         var mergeSplit=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,SplitterDistance=160};
         mergeSplit.Panel1.Controls.Add(merges);mergeSplit.Panel2.Controls.Add(mergeDetails);mergePanel.Controls.Add(mergeSplit);mergePanel.Controls.Add(mergeSummary);AddTab("Merge review",mergePanel);AddMergeActions(mergePanel);
-        merges.SelectionChanged+=(s,e)=>{if(merges.SelectedRows.Count!=1||merges.SelectedRows[0].Tag is not MergeCandidate m){mergeDetails.Clear();return;}mergeDetails.Text="PROPOSED MERGE - review and confirm before saving."+Environment.NewLine+"Keep position "+m.Members.First().Order+"; review the full adjacent range. Original rules remain unchanged."+Environment.NewLine+Environment.NewLine+string.Join(Environment.NewLine,m.Members.Select(f=>$"#{f.Order} {f.Name}"))+Environment.NewLine+Environment.NewLine+m.Draft;};
+        merges.SelectionChanged+=(s,e)=>{if(merges.SelectedRows.Count!=1||merges.SelectedRows[0].Tag is not MergeCandidate m){mergeDetails.Clear();return;}mergeDetails.Text="PROPOSED MERGE - review and confirm before saving."+Environment.NewLine+"Keep position "+m.Members.First().Order+"; review the full adjacent range. Original rules remain unchanged."+Environment.NewLine+Environment.NewLine+(m.PriorityRisk?"PRIORITY CHANGE: enabled intervening rules: "+string.Join(", ",m.CrossingNames??[])+Environment.NewLine+Environment.NewLine:"")+string.Join(Environment.NewLine,m.Members.Select(f=>$"#{f.Order} {f.Name}"))+Environment.NewLine+Environment.NewLine+m.Draft;};
         filters.SelectionChanged+=(s,e)=>{details.Text=filters.SelectedRows.Count==1&&filters.SelectedRows[0].Tag is FilterEntry row?row.Sieve??"Definition not captured. Use Read filter definitions from the connection tab.":"";};
         connection.Controls.Add(web);connection.Controls.Add(commands);
         Button Add(string text,Func<Task> action){var b=new Button{Text=text,AutoSize=true,MinimumSize=new(120,38),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(64,49,105),ForeColor=Color.White};b.FlatAppearance.BorderColor=Color.FromArgb(108,86,160);b.Click+=async(s,e)=>await Guard(action);commands.Controls.Add(b);return b;}
         Add("Open filters",()=>Navigate("filters"));Add("Open folders / labels",()=>Navigate("folders-labels"));
         Add("Read current settings",CaptureCurrent);Add("Read filter definitions",CaptureDefinitions);Add("View inventory",()=>{tabs.SelectedTab=inventory;return Task.CompletedTask;});
         FormClosing+=(s,e)=>closing=true;
-        if(!fixture) Shown+=async(s,e)=>{tabs.SelectedTab=connection;await Guard(Initialize);if(liveProof&&initialized)await Guard(LiveProof);if(stageProof&&initialized)await Guard(StageProof);if(cleanupProof&&initialized)await Guard(CleanupProof);};
+        if(!fixture) Shown+=async(s,e)=>{tabs.SelectedTab=connection;await Guard(Initialize);if(liveProof&&initialized)await Guard(LiveProof);if(stageProof&&initialized)await Guard(StageProof);if(cleanupProof&&initialized)await Guard(CleanupProof);if(manualProof!=null&&initialized)await Guard(()=>ManualProof(manualProof));};
         else {definitionsVerified=true;data=[new("fixture-a","Example: bills",true,1,"require \"fileinto\"; if true { fileinto \"Example\"; }"),new("fixture-b","Example: invoices",true,2,"require \"fileinto\"; if true { fileinto \"Example\"; }")];folderData=[new("Receipts","Receipts")];labelData=[new("Example",null)];UpdateInventory();}
     }
     void AddTab(string name,Control c){var p=new TabPage(name){BackColor=BackColor,ForeColor=ForeColor};p.Controls.Add(c);inventoryTabs.TabPages.Add(p);}
@@ -288,6 +288,6 @@ internal static class Program {
         if(args.Contains("--self-test")){MailRules.Tests();SieveMerge.Tests();MergeSafety.Tests();CleanupSafety.Tests();return;}
         ApplicationConfiguration.Initialize();
         if(args.Contains("--ui-smoke")){using var f=new MainForm(true);f.Show();Application.DoEvents();if(!f.SmokeCheck())throw new Exception("Smoke checks failed");Console.WriteLine("Synthetic inventory presentation passed.");f.Close();return;}
-        Application.Run(new MainForm(liveProof:args.Contains("--live-proof"),stageProof:args.Contains("--stage-proof"),cleanupProof:args.Contains("--cleanup-proof")));
+        Application.Run(new MainForm(liveProof:args.Contains("--live-proof"),stageProof:args.Contains("--stage-proof"),cleanupProof:args.Contains("--cleanup-proof"),manualProof:args.Contains("--manual-proof")?args.SkipWhile(x=>x!="--manual-proof").Skip(1).ToArray():null));
     }
 }
