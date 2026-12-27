@@ -34,7 +34,7 @@ internal sealed partial class MainForm {
         }
         list.ItemCheck+=(s,e)=>d.BeginInvoke(new Action(CheckSelection));name.TextChanged+=(s,e)=>CheckSelection();
         preview.Click+=(s,e)=>{CheckSelection();if(result!=null)d.DialogResult=DialogResult.OK;};
-        if(d.ShowDialog(this)==DialogResult.OK&&result!=null)ShowManualCandidate(result);
+        StyleDialog(d);if(d.ShowDialog(this)==DialogResult.OK&&result!=null)ShowManualCandidate(result);
     }
     async Task ManualProof(string[] names){
         // Named, read-only staging proof. No Save or toggle actions are called.

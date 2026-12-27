@@ -8,7 +8,7 @@ internal sealed partial class MainForm {
     readonly Button inspectFilter=new(){Text="Inspect / split...",AutoSize=true,MinimumSize=new(130,36)};
     readonly Button restoreSplit=new(){Text="Restore split...",AutoSize=true,MinimumSize=new(125,36)};
     void AddFilterActions(Panel panel){
-        var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new Padding(8),WrapContents=true};
+        var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=false,Height=56,Padding=new Padding(8),WrapContents=true};
         buttons.Controls.AddRange([refreshFilters,addToFilter,inspectFilter,restoreSplit]);
         panel.Controls.Add(buttons);buttons.BringToFront();
         refreshFilters.Click+=async(s,e)=>await Guard(RefreshFilters);
@@ -73,7 +73,7 @@ internal sealed partial class MainForm {
             note.Text=result==null?reason:result.NormalizeToTarget?$"Behavior change: {result.ActionChangeNames!.Length} differing rule(s) will adopt the target behavior; review separately.":result.PriorityRisk?"Compatible, but crosses enabled filters with differing or unknown actions. Review priority warning.":$"Adds {result.Members.Length-1} rules to the existing target.";
         }
         list.ItemCheck+=(s,e)=>d.BeginInvoke(new Action(Check));normalize.CheckedChanged+=(s,e)=>Check();btn.Click+=(s,e)=>{Check();if(result!=null)d.DialogResult=DialogResult.OK;};
-        if(d.ShowDialog(this)==DialogResult.OK&&result!=null)ShowManualCandidate(result);
+        StyleDialog(d);if(d.ShowDialog(this)==DialogResult.OK&&result!=null)ShowManualCandidate(result);
     }
     SplitPlan? ChooseSplit(bool smoke=false){
         if(!definitionsVerified||busy||SelectedFilter is not FilterEntry source)return null;
@@ -108,7 +108,7 @@ internal sealed partial class MainForm {
             drafts.Text=result==null?"CURRENT DEFINITION\n\n"+source.Sieve:"REMAINING ORIGINAL\n\n"+result.RemainingDraft+"\n\nEXTRACTED NEW RULE\n\n"+result.ExtractedDraft;
         }
         choose.ItemCheck+=(s,e)=>d.BeginInvoke(new Action(Update));name.TextChanged+=(s,e)=>Update();apply.Click+=(s,e)=>{Update();if(result!=null)d.DialogResult=DialogResult.OK;};
-        Update();if(smoke)d.Shown+=(s,e)=>{choose.SetItemChecked(0,true);Update();if(!apply.Enabled||result==null||!drafts.Text.Contains("EXTRACTED NEW RULE"))throw new Exception("Split dialog synthetic check failed.");d.DialogResult=DialogResult.Cancel;d.Close();};return d.ShowDialog(this)==DialogResult.OK?result:null;
+        Update();if(smoke)d.Shown+=(s,e)=>{choose.SetItemChecked(0,true);Update();if(!apply.Enabled||result==null||!drafts.Text.Contains("EXTRACTED NEW RULE"))throw new Exception("Split dialog synthetic check failed.");d.DialogResult=DialogResult.Cancel;d.Close();};StyleDialog(d);return d.ShowDialog(this)==DialogResult.OK?result:null;
     }
     async Task ApplySplit(SplitPlan p){
         if(!definitionsVerified)throw new InvalidOperationException("Refresh filters first.");

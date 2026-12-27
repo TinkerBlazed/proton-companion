@@ -91,7 +91,7 @@ internal sealed partial class MainForm {
     string? transactionRoute,capturedRoute;
     bool mergeTransaction;
     void AddMergeActions(Panel panel){
-        var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new Padding(8)};
+        var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=false,Height=56,Padding=new Padding(8)};
         buttons.Controls.Add(manualMerge);buttons.Controls.Add(applyMerge);buttons.Controls.Add(restoreMerge);buttons.Controls.Add(cleanupMerge);
         panel.Controls.Add(buttons);buttons.BringToFront();
         manualMerge.Click+=(s,e)=>ChooseManualMerge();applyMerge.Click+=async(s,e)=>await Guard(ApplySelected);
