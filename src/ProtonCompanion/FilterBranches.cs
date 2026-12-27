@@ -10,7 +10,7 @@ internal sealed partial class MainForm {
     void AddFilterActions(Panel panel){
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=false,Height=56,Padding=new Padding(8),WrapContents=true};
         buttons.Controls.AddRange([refreshFilters,addToFilter,inspectFilter,restoreSplit]);
-        panel.Controls.Add(buttons);buttons.BringToFront();
+        panel.Controls.Add(buttons);buttons.SendToBack();
         refreshFilters.Click+=async(s,e)=>await Guard(RefreshFilters);
         addToFilter.Click+=(s,e)=>ChooseTargetMerge();
         inspectFilter.Click+=async(s,e)=>{var plan=ChooseSplit();if(plan!=null)await Guard(()=>ApplySplit(plan));};

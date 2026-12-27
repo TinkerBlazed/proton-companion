@@ -172,7 +172,7 @@ internal sealed partial class MainForm {
     void ShowRecoveryOrder(MergeBackup b){
         var f=new Form{Text="Recovery order checklist",Width=470,Height=530,StartPosition=FormStartPosition.CenterParent};
         f.Controls.Add(new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,Text="Use Proton connection to position the disabled recreated rules exactly as listed; then choose Restore from backup again. Keep the combined rule enabled until restoration finishes."+Environment.NewLine+Environment.NewLine+string.Join(Environment.NewLine,b.Original.Select(x=>$"{x.Order}. {x.Name}"))});
-        f.Show(this);
+        StyleDialog(f);f.Show(this);
     }
     async Task CleanupProof(){
         // Development proof only: inspect exact Delete prompt, then Cancel; stage a no-action Add draft and discard.

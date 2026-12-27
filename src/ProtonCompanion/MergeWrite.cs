@@ -93,7 +93,7 @@ internal sealed partial class MainForm {
     void AddMergeActions(Panel panel){
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=false,Height=56,Padding=new Padding(8)};
         buttons.Controls.Add(manualMerge);buttons.Controls.Add(applyMerge);buttons.Controls.Add(restoreMerge);buttons.Controls.Add(cleanupMerge);
-        panel.Controls.Add(buttons);buttons.BringToFront();
+        panel.Controls.Add(buttons);buttons.SendToBack();
         manualMerge.Click+=(s,e)=>ChooseManualMerge();applyMerge.Click+=async(s,e)=>await Guard(ApplySelected);
         restoreMerge.Click+=async(s,e)=>await Guard(RestoreSelected);cleanupMerge.Click+=async(s,e)=>await Guard(CleanupSelected);
         merges.SelectionChanged+=(s,e)=>RefreshMergeButtons();

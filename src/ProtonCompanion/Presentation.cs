@@ -22,17 +22,16 @@ internal sealed partial class MainForm {
     static Palette Contrast=>new(SystemColors.Window,SystemColors.Window,SystemColors.Control,SystemColors.WindowText,SystemColors.WindowText,SystemColors.WindowText,SystemColors.Highlight,SystemColors.HighlightText,SystemColors.Highlight,SystemColors.WindowText,SystemColors.WindowText);
     Palette palette=Dark;
     bool highContrast;
-    ComboBox? themeChoice;
+    AppearancePicker? themeChoice;
     Label? folderHint,labelHint;
     static Label Section(string text)=>new(){Text=text,Dock=DockStyle.Top,Height=34,Padding=new(12,8,8,0),Font=new("Segoe UI Semibold",10),Tag="section"};
     Panel CreateHeader(){
-        var p=new Panel{Dock=DockStyle.Top,Height=78,Padding=new(18,8,18,8)};
+        var p=new Panel{Dock=DockStyle.Top,Height=88,Padding=new(18,8,18,8)};
         var title=new Label{Text="Proton Companion",Font=new("Segoe UI Semibold",22),Dock=DockStyle.Top,Height=36};
         var caption=new Label{Text="MAIL  /  Manage and understand your filters",Font=new("Segoe UI",10),Dock=DockStyle.Top,Height=23,Tag="muted"};
         var titleArea=new Panel{Dock=DockStyle.Fill};titleArea.Controls.Add(caption);titleArea.Controls.Add(title);
-        themeChoice=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="App appearance",Width=118};
-        themeChoice.Items.AddRange(["System","Light","Dark"]);themeChoice.SelectedIndex=0;
-        var right=new FlowLayoutPanel{Dock=DockStyle.Right,Width=138,Padding=new(4,9,4,0),FlowDirection=FlowDirection.TopDown,WrapContents=false};
+        themeChoice=new AppearancePicker{Width=118};
+        var right=new FlowLayoutPanel{Dock=DockStyle.Right,Width=144,Padding=new(4,4,4,0),FlowDirection=FlowDirection.TopDown,WrapContents=false};
         right.Controls.Add(new Label{Text="Appearance",AutoSize=true,Tag="muted"});right.Controls.Add(themeChoice);
         p.Controls.Add(titleArea);p.Controls.Add(right);
         themeChoice.SelectedIndexChanged+=(s,e)=>ApplyPalette();
@@ -87,6 +86,8 @@ internal sealed partial class MainForm {
         highContrast=SystemInformation.HighContrast;
         palette=highContrast?Contrast:(themeChoice?.SelectedIndex==2||(themeChoice?.SelectedIndex==0&&SystemDark())?Dark:Light);
         StyleTree(this);UpdateNavigation();
+        foreach(var form in frameForms.Where(f=>f!=this&&!f.IsDisposed).ToArray())StyleTree(form);
+        themeChoice?.SetColors(palette.Raised,palette.Selected,palette.Text,palette.Line,highContrast);
         filters.Invalidate();merges.Invalidate();tabs.Invalidate();inventoryTabs.Invalidate();
     }
     readonly List<(TabControl Tabs,Button[] Buttons)> navigation=[];
@@ -130,6 +131,7 @@ internal sealed partial class MainForm {
         if(root is Microsoft.Web.WebView2.WinForms.WebView2)return;
         root.BackColor=palette.Canvas;root.ForeColor=palette.Text;
         switch(root){
+            case Form form:StyleNativeFrame(form);break;
             case Button b:
                 b.UseVisualStyleBackColor=false;b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=1;
                 bool primary=Equals(b.Tag,"primary"),caution=Equals(b.Tag,"caution");
@@ -180,6 +182,7 @@ internal sealed partial class MainForm {
             case SplitContainer sp:sp.SplitterWidth=9;sp.BackColor=palette.Canvas;break;
             case FlowLayoutPanel fl:fl.BackColor=palette.Canvas;break;
         }
+        StyleScrollbar(root);
         foreach(Control child in root.Controls)StyleTree(child);
     }
     readonly HashSet<Button> styledButtons=[];
@@ -190,13 +193,19 @@ internal sealed partial class MainForm {
         void Capture(string name){
             Application.DoEvents();using var b=new Bitmap(Width,Height);using var g=Graphics.FromImage(b);var dc=g.GetHdc();try{if(!PrintWindow(Handle,dc,2))throw new Exception("Window capture failed.");}finally{g.ReleaseHdc(dc);}b.Save(Path.Combine(dir,name+".png"));
         }
-        themeChoice!.SelectedIndex=2;tabs.SelectedTab=inventory;inventoryTabs.SelectedIndex=0;Capture("filters-dark");
+        themeChoice!.SelectedIndex=2;tabs.SelectedTab=inventory;inventoryTabs.SelectedIndex=0;details.Text=string.Join(Environment.NewLine,Enumerable.Range(1,60).Select(i=>$"# Example rule {i:D2} - "+new string('x',100)));Capture("filters-dark");CheckNativeScroll();
+        if(details.Parent!.Parent!.Bottom>details.Parent.Parent.Parent!.ClientSize.Height-45)throw new Exception("Filter action strip overlaps the content.");themeChoice.ProofMenu(Path.Combine(dir,"appearance-dark.png"),1);themeChoice.SelectedIndex=2;
         navigation.Single(x=>x.Tabs==inventoryTabs).Buttons[4].PerformClick();if(inventoryTabs.SelectedIndex!=4)throw new Exception("Navigation failed.");Capture("review-dark");
-        themeChoice.SelectedIndex=1;Size=new(940,640);inventoryTabs.SelectedIndex=0;Capture("filters-light-compact");
+        themeChoice.SelectedIndex=1;Size=new(940,640);inventoryTabs.SelectedIndex=0;details.Text=string.Join(Environment.NewLine,Enumerable.Range(1,60).Select(i=>$"# Example rule {i:D2} - "+new string('x',100)));Capture("filters-light-compact");themeChoice.ProofMenu(Path.Combine(dir,"appearance-light.png"),2);themeChoice.SelectedIndex=1;
         inventoryTabs.SelectedIndex=4;Capture("review-light-compact");
         // Unknown, not zero. Keep fixture's original values untouched after checking.
         definitionsVerified=false;foldersRead=false;data=[];folderData=[];labelData=[];UpdateInventory();inventoryTabs.SelectedIndex=0;Capture("unverified");
         if(!summary.Text.Contains("Filters not verified")||!summary.Text.Contains("not read"))throw new Exception("Unknown inventory status not distinguished.");
+        for(int i=0;i<45;i++)filters.Rows.Add(i+1,"Example "+i,"Enabled","Captured");
+        themeChoice.SelectedIndex=2;Capture("grid-scroll-dark");
+        filters.FirstDisplayedScrollingRowIndex=12;Application.DoEvents();
+        if(filters.FirstDisplayedScrollingRowIndex!=12)throw new Exception("Grid scrolling failed.");
+        Capture("grid-scroll-dark-after");
         Console.WriteLine("Synthetic presentation: dark, light, compact, and unverified states captured.");
     }
 }
