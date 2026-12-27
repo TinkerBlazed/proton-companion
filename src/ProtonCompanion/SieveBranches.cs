@@ -42,7 +42,7 @@ internal static partial class SieveMerge {
         var test=list.Length==1?list[0]:"anyof (\n    "+string.Join(",\n    ",list)+"\n)";
         return pre+(rule.Guard.Length>0?rule.Guard+"\n\n":"")+"if "+test+" {\n"+rule.Actions+"\n}\n";
     }
-    public static MergeCandidate? SelectTarget(IEnumerable<FilterEntry> input,string targetId,IEnumerable<string> ids,out string reason){
+    public static MergeCandidate? SelectTarget(IEnumerable<FilterEntry> input,string targetId,IEnumerable<string> ids,out string reason,bool normalize=false){
         reason="";var all=input.OrderBy(x=>x.Order).ToArray();var wanted=ids.Append(targetId).ToHashSet();
         var selected=all.Where(x=>wanted.Contains(x.Id)).ToArray();
         var target=selected.SingleOrDefault(x=>x.Id==targetId);
@@ -52,12 +52,15 @@ internal static partial class SieveMerge {
         var parsed=new List<SieveRule>();
         foreach(var f in selected){var r=Parse(f,out var why);if(r==null){reason=$"{f.Name}: {why}.";return null;}parsed.Add(r);}
         var anchor=parsed.Single(x=>x.Entry.Id==targetId);
-        if(parsed.Any(x=>x.ActionKey!=anchor.ActionKey||x.Guard!=anchor.Guard)){reason="Actions or spam handling differ.";return null;}
+        var changes=parsed.Where(x=>x.ActionKey!=anchor.ActionKey||x.Guard!=anchor.Guard).Select(x=>$"#{x.Entry.Order} {x.Entry.Name} ({(x.ActionKey!=anchor.ActionKey?"different actions":"same actions")}; {(x.Guard!=anchor.Guard?"different spam handling":"same spam handling")})").ToArray();
+        if(changes.Length>0&&!normalize){reason="Actions or spam handling differ. Select the explicit target-behavior option only if you intend to change their behavior.";return null;}
         var crossing=all.Where(x=>x.Order>selected[0].Order&&x.Order<selected[^1].Order&&!wanted.Contains(x.Id)&&x.Enabled)
             .Where(x=>{var r=Parse(x,out _);return r==null||r.ActionKey!=anchor.ActionKey||r.Guard!=anchor.Guard;}).Select(x=>$"#{x.Order} {x.Name}").ToArray();
         var members=new[]{target}.Concat(selected.Where(x=>x.Id!=targetId)).ToArray();
-        var draft=DraftBranches(anchor,new[]{anchor}.Concat(parsed.Where(x=>x.Entry.Id!=targetId)).SelectMany(Branches),parsed.SelectMany(x=>x.Requires));
-        return new(target.Name,members,draft,true,true,crossing.Length>0,crossing,targetId);
+        var requirements=anchor.Requires.Concat(parsed.SelectMany(x=>x.Requires).Where(x=>!GuardExtensions.Contains(x)));
+        var draft=DraftBranches(anchor,new[]{anchor}.Concat(parsed.Where(x=>x.Entry.Id!=targetId)).SelectMany(Branches),requirements);
+        if(Parse(target with{Sieve=draft},out var draftWhy)==null){reason="Generated draft is outside the supported subset: "+draftWhy;return null;}
+        return new(target.Name,members,draft,true,true,crossing.Length>0,crossing,targetId,changes.Length>0,changes);
     }
     internal static SplitPlan? PlanSplit(FilterEntry[] all,string id,IEnumerable<int> indices,string newName,out string reason){
         reason="";var source=all.SingleOrDefault(x=>x.Id==id);
@@ -85,6 +88,15 @@ internal static partial class SieveMerge {
         MergeSafety.Validate(new("https://account.proton.me/u/0/mail/filters",[b,inter,target],m,DateTimeOffset.UtcNow));
         C(SelectTarget([b,target with{Enabled=false}],"a",["b"],out _)==null,"disabled target rejected");
         C(SelectTarget([b,inter,target],"a",["inter"],out _)==null,"different actions rejected");
+        var normalized=SelectTarget([b,inter,target],"a",["inter"],out _,true);
+        C(normalized is{NormalizeToTarget:true}&&normalized.ActionChangeNames!.Length==1&&normalized.Draft.Contains("fileinto \"News\"")&&!normalized.Draft.Contains("fileinto \"Other\""),"explicit normalization only");
+        MergeSafety.Validate(new("https://account.proton.me/u/0/mail/filters",[b,inter,target],normalized!,DateTimeOffset.UtcNow));
+        var guardReq="require [\"include\",\"environment\",\"variables\",\"relational\",\"comparator-i;ascii-numeric\",\"spamtest\",\"fileinto\"];\n";
+        var guarded=b with{Sieve=guardReq+ProtonSpamGuard+"\nif true {fileinto \"News\";}"};
+        var plain=SelectTarget([guarded,target],"a",["b"],out _,true);
+        C(plain?.NormalizeToTarget==true&&Parse(target with{Sieve=plain.Draft},out _)?.Guard=="","explicit normalization removes source-only guard");
+        var guardedTarget=SelectTarget([guarded,target],"b",["a"],out _,true);
+        C(guardedTarget?.NormalizeToTarget==true&&Parse(guarded with{Sieve=guardedTarget.Draft},out _)?.Guard==ProtonSpamGuard,"explicit normalization retains target guard");
         Console.WriteLine($"{n} branch and target-merge checks passed.");
     }
 }

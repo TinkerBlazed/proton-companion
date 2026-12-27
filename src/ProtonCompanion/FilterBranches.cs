@@ -17,6 +17,13 @@ internal sealed partial class MainForm {
         restoreSplit.Click+=async(s,e)=>await Guard(RestoreSplit);
         filters.SelectionChanged+=(s,e)=>RefreshFilterButtons();
     }
+    string DescribeBehaviorChanges(MergeCandidate m){
+        var target=SieveMerge.Parse(m.Members[0],out _)!;
+        var lines=new List<string>{$"TARGET: {target.Entry.Name}; {(target.Guard.Length>0?"spam guard present":"no spam guard")}\r\n{target.Actions}"};
+        foreach(var f in m.Members.Skip(1)){var r=SieveMerge.Parse(f,out _);if(r!=null&&(r.ActionKey!=target.ActionKey||r.Guard!=target.Guard))lines.Add($"CHANGE FROM #{f.Order} {f.Name}; {(r.Guard.Length>0?"spam guard present":"no spam guard")}\r\n{r.Actions}");}
+        return string.Join("\r\n\r\n",lines);
+    }
+    bool NameConflict(MergeCandidate m)=>data.Any(x=>x.Id!=m.Members[0].Id&&x.Name.Trim().Equals(m.Name.Trim(),StringComparison.OrdinalIgnoreCase));
     FilterEntry? SelectedFilter=>filters.SelectedRows.Count==1?filters.SelectedRows[0].Tag as FilterEntry:null;
     void RefreshFilterButtons(){
         refreshFilters.Enabled=initialized&&!busy;restoreSplit.Enabled=initialized&&!busy;
@@ -48,22 +55,24 @@ internal sealed partial class MainForm {
         if(!definitionsVerified||busy||SelectedFilter is not {Enabled:true} target)return;
         var source=SieveMerge.Parse(target,out var why);
         if(source==null){MessageBox.Show(this,"Selected filter cannot safely accept more conditions: "+why,"Unsupported filter",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
-        var choices=data.Where(x=>x.Id!=target.Id&&x.Enabled).OrderBy(x=>x.Order).Where(x=>{var p=SieveMerge.Parse(x,out _);return p!=null&&p.ActionKey==source.ActionKey&&p.Guard==source.Guard;}).ToArray();
+        var choices=data.Where(x=>x.Id!=target.Id&&x.Enabled).OrderBy(x=>x.Order).Select(x=>(Entry:x,Rule:SieveMerge.Parse(x,out _))).Where(x=>x.Rule!=null).ToArray();
+        bool Compatible(SieveRule? r)=>r!=null&&r.ActionKey==source.ActionKey&&r.Guard==source.Guard;
         using var d=new Form{Text="Add filters to existing rule",Width=640,Height=540,MinimumSize=new(460,400),StartPosition=FormStartPosition.CenterParent,Font=Font};
-        var intro=new Label{Dock=DockStyle.Top,Height=70,Padding=new(12,8,8,0),Text=$"Target: #{target.Order} {target.Name}\nChoose compatible enabled rules to add. The target keeps its current position; priority changes require separate confirmation."};
+        var intro=new Label{Dock=DockStyle.Top,Height=70,Padding=new(12,8,8,0),Text=$"Target: #{target.Order} {target.Name}\nChoose enabled supported rules. Matching behavior is marked; different behavior requires an explicit choice. The target keeps its position."};
         var list=new CheckedListBox{Dock=DockStyle.Fill,CheckOnClick=true,IntegralHeight=false};
-        foreach(var x in choices)list.Items.Add($"#{x.Order} {x.Name}");
+        foreach(var x in choices)list.Items.Add($"#{x.Entry.Order} {x.Entry.Name} — {(Compatible(x.Rule)?"Matching behavior":"Different actions/guard")}");
         var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8),FlowDirection=FlowDirection.RightToLeft};
         var btn=new Button{Text="Preview addition",AutoSize=true,Enabled=false};var cancel=new Button{Text="Cancel",DialogResult=DialogResult.Cancel,AutoSize=true};
-        var note=new Label{Dock=DockStyle.Bottom,Height=58,Padding=new(8,4,8,0),Text=choices.Length==0?"No other compatible enabled rules in the captured list.":"Select rules to append."};
-        bottom.Controls.AddRange([btn,cancel]);d.Controls.Add(list);d.Controls.Add(note);d.Controls.Add(bottom);d.Controls.Add(intro);d.CancelButton=cancel;d.AcceptButton=btn;
+        var note=new Label{Dock=DockStyle.Bottom,Height=72,Padding=new(8,4,8,0),Text=choices.Length==0?"No other supported enabled rules in the captured list.":"Select rules to append."};
+        var normalize=new CheckBox{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,4,8,4),Text="Use the target’s actions and spam handling for differing rules (changes behavior)"};
+        bottom.Controls.AddRange([btn,cancel]);d.Controls.Add(list);d.Controls.Add(normalize);d.Controls.Add(note);d.Controls.Add(bottom);d.Controls.Add(intro);d.CancelButton=cancel;d.AcceptButton=btn;
         MergeCandidate? result=null;
         void Check(){
-            result=SieveMerge.SelectTarget(data,target.Id,list.CheckedIndices.Cast<int>().Select(i=>choices[i].Id),out var reason);
+            result=SieveMerge.SelectTarget(data,target.Id,list.CheckedIndices.Cast<int>().Select(i=>choices[i].Entry.Id),out var reason,normalize.Checked);
             btn.Enabled=result!=null;
-            note.Text=result==null?reason:result.PriorityRisk?"Compatible, but crosses enabled filters with differing or unknown actions. Review priority warning.":$"Adds {result.Members.Length-1} rules to the existing target.";
+            note.Text=result==null?reason:result.NormalizeToTarget?$"Behavior change: {result.ActionChangeNames!.Length} differing rule(s) will adopt the target behavior; review separately.":result.PriorityRisk?"Compatible, but crosses enabled filters with differing or unknown actions. Review priority warning.":$"Adds {result.Members.Length-1} rules to the existing target.";
         }
-        list.ItemCheck+=(s,e)=>d.BeginInvoke(new Action(Check));btn.Click+=(s,e)=>{Check();if(result!=null)d.DialogResult=DialogResult.OK;};
+        list.ItemCheck+=(s,e)=>d.BeginInvoke(new Action(Check));normalize.CheckedChanged+=(s,e)=>Check();btn.Click+=(s,e)=>{Check();if(result!=null)d.DialogResult=DialogResult.OK;};
         if(d.ShowDialog(this)==DialogResult.OK&&result!=null)ShowManualCandidate(result);
     }
     SplitPlan? ChooseSplit(bool smoke=false){
