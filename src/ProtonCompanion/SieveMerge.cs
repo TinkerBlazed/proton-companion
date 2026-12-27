@@ -6,11 +6,11 @@ using System.Text.RegularExpressions;
 
 namespace ProtonCompanion;
 internal record SieveRule(FilterEntry Entry,string Condition,string Actions,IReadOnlyList<string> Requires,string ActionKey,string Guard="");
-internal record MergeCandidate(string Name,FilterEntry[] Members,string Draft,bool Enabled,bool Manual=false,bool PriorityRisk=false,string[]? CrossingNames=null) {
-    public string Summary=>$"{Name} | {Members.Length} -> 1 | positions {Members.First().Order}-{Members.Last().Order}";
+internal record MergeCandidate(string Name,FilterEntry[] Members,string Draft,bool Enabled,bool Manual=false,bool PriorityRisk=false,string[]? CrossingNames=null,string? TargetId=null) {
+    public string Summary=>$"{Name} | {Members.Length} -> 1 | positions {Members.Min(x=>x.Order)}-{Members.Max(x=>x.Order)}";
 }
 internal record MergeReview(MergeCandidate[] Candidates,int Parsed,int Missing,int Unsupported,IReadOnlyDictionary<string,int> Reasons);
-internal static class SieveMerge {
+internal static partial class SieveMerge {
     // Deliberately narrow Sieve subset. Unknown constructs do not become merge candidates.
     private static readonly HashSet<string> Extensions=new(StringComparer.OrdinalIgnoreCase){"fileinto","imap4flags","envelope","copy"};
         private static readonly HashSet<string> GuardExtensions=new(StringComparer.OrdinalIgnoreCase){"include","environment","variables","relational","comparator-i;ascii-numeric","spamtest"};

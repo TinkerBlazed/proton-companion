@@ -119,21 +119,21 @@ internal static class CleanupScripts {
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(n,q);n.dispatchEvent(new Event('input',{bubbles:true}));return {ok:true};
 })()
 """.Replace("__Q__",JsonSerializer.Serialize(name));
-    public static string CodeNew(string name)=>"""
+    public static string CodeNew(string name,string? draft=null)=>"""
 (()=>{
  const q=__Q__,d=document.querySelector('.advanced-filter-modal'),n=d?.querySelector('input[data-testid="filter-modal:name-input"]'),cm=d?.querySelector('.CodeMirror')?.CodeMirror;
  if(!d?.innerText.includes('Add Sieve filter')||n?.value!==q.name||!cm)return {ok:false,error:'Unexpected new-rule editor'};
  cm.replaceRange(q.code,{line:0,ch:0},{line:cm.lastLine(),ch:cm.getLine(cm.lastLine()).length},'+input');return {ok:true};
 })()
-""".Replace("__Q__",JsonSerializer.Serialize(new{name,code=CleanupSafety.Placeholder}));
-    public static string SaveNew(string name,bool commit=true)=>"""
+""".Replace("__Q__",JsonSerializer.Serialize(new{name,code=draft??CleanupSafety.Placeholder}));
+    public static string SaveNew(string name,bool commit=true,string? draft=null)=>"""
 (()=>{
  const q=__Q__,d=document.querySelector('.advanced-filter-modal'),n=d?.querySelector('input[data-testid="filter-modal:name-input"]'),cm=d?.querySelector('.CodeMirror')?.CodeMirror;
  if(!d?.innerText.includes('Add Sieve filter')||n?.value!==q.name||cm?.getValue().replace(/\r\n/g,'\n').trimEnd()!==q.code.trimEnd())return {ok:false,error:'No-action recovery draft did not match; nothing created'};
  const b=[...d.querySelectorAll('button[type=submit]')].filter(x=>!x.disabled&&x.getClientRects().length&&x.textContent.trim()==='Save');
  if(b.length!==1)return {ok:false,error:'Proton Save unavailable'};if(q.commit)b[0].click();return {ok:true};
 })()
-""".Replace("__Q__",JsonSerializer.Serialize(new{name,code=CleanupSafety.Placeholder,commit}));
+""".Replace("__Q__",JsonSerializer.Serialize(new{name,code=draft??CleanupSafety.Placeholder,commit}));
     public static string DragPoints(FilterEntry from,FilterEntry to)=>"""
 (()=>{
  const q=__Q__,table=[...document.querySelectorAll('table')].filter(x=>x.querySelector('caption')?.textContent.trim()==='Filters');

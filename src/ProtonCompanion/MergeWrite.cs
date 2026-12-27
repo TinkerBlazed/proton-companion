@@ -18,7 +18,7 @@ internal static class MergeSafety {
     }
     public static void Validate(MergeBackup b){
         if(!MailRules.IsSettings(new Uri(b.AccountRoute),"filters")||b.Original.Any(x=>x.Sieve==null)||!b.Candidate.Enabled||b.Candidate.Members.Length<2)throw new InvalidOperationException("Only fully captured enabled groups can be merged.");
-        var candidates=b.Candidate.Manual?new[]{SieveMerge.Select(b.Original,b.Candidate.Members.Select(x=>x.Id),b.Candidate.Name,out _)}:SieveMerge.Review(b.Original).Candidates;var matching=candidates.Any(c=>c!=null&&c.Name==b.Candidate.Name&&c.Draft==b.Candidate.Draft&&c.PriorityRisk==b.Candidate.PriorityRisk&&SameList(c.Members,b.Candidate.Members));
+        var candidates=b.Candidate.TargetId!=null?new[]{SieveMerge.SelectTarget(b.Original,b.Candidate.TargetId,b.Candidate.Members.Select(x=>x.Id),out _)}:b.Candidate.Manual?new[]{SieveMerge.Select(b.Original,b.Candidate.Members.Select(x=>x.Id),b.Candidate.Name,out _)}:SieveMerge.Review(b.Original).Candidates;var matching=candidates.Any(c=>c!=null&&c.Name==b.Candidate.Name&&c.Draft==b.Candidate.Draft&&c.PriorityRisk==b.Candidate.PriorityRisk&&SameList(c.Members,b.Candidate.Members));
         if(!matching||b.Original.Any(f=>f.Id!=b.Candidate.Members[0].Id&&f.Name.Trim().Equals(b.Candidate.Name.Trim(),StringComparison.OrdinalIgnoreCase)))throw new InvalidOperationException("Candidate changed or its combined name is already in use.");
     }
     public static string DirectoryPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ProtonCompanion","MergeBackups");
@@ -101,7 +101,7 @@ internal sealed partial class MainForm {
     }
     void RefreshMergeButtons(){
         applyMerge.Enabled=initialized&&!busy&&definitionsVerified&&merges.SelectedRows.Count==1&&merges.SelectedRows[0].Tag is MergeCandidate m&&m.Enabled;
-        manualMerge.Enabled=initialized&&!busy&&definitionsVerified;restoreMerge.Enabled=initialized&&!busy;cleanupMerge.Enabled=initialized&&!busy;
+        manualMerge.Enabled=initialized&&!busy&&definitionsVerified;restoreMerge.Enabled=initialized&&!busy;cleanupMerge.Enabled=initialized&&!busy;RefreshFilterButtons();
     }
     void ConfirmRoute(){
         if(web.Source==null||transactionRoute==null||web.Source.GetLeftPart(UriPartial.Path)!=transactionRoute)throw new InvalidOperationException("The Proton account or settings page changed. Stopped; use the saved recovery file if needed.");
@@ -113,6 +113,7 @@ internal sealed partial class MainForm {
         if(!r.Ok)throw new InvalidOperationException(r.Error??"Proton control unavailable.");return r;
     }
     async Task<FilterEntry[]> Fresh(string? expectedRoute=null){
+        definitionsVerified=false;capturedAt=null;capturedRoute=null;data=[];UpdateInventory();
         tabs.SelectedTab=connection;
         string route=expectedRoute??$"https://account.proton.me/u/{accountSlot}/mail/filters";
                 var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -194,7 +195,7 @@ if(b.length!==1)return {ok:false,error:'Proton discard confirmation unavailable'
         var route=capturedRoute??throw new InvalidOperationException("Read and verify filter definitions again.");
         var backup=new MergeBackup(route,original,m,DateTimeOffset.UtcNow);MergeSafety.Validate(backup);
         if(m.PriorityRisk&&MessageBox.Show(this,"Combining these selected nonadjacent rules moves later conditions to the first rule's position. The following enabled rules may have different matching priority:\n\n"+string.Join("\n",m.CrossingNames??[])+"\n\nThe other filters will remain unchanged, but messages matching both could be routed differently. Accept this priority change?","Confirm rule priority change",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-        if(MessageBox.Show(this,$"Merge {m.Members.Length} enabled filters into '{m.Name}'?\n\nThe first rule keeps its position and is edited through Proton. Proton validates the draft on Save. After a verified readback, the remaining {m.Members.Length-1} rules will be disabled, not deleted. No existing messages are processed. An encrypted recovery file is saved first.\n\nContinue?","Confirm filter merge",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        if(MessageBox.Show(this,$"Merge {m.Members.Length} enabled filters into '{m.Name}'?\n\nThe selected target keeps its position and is edited through Proton. Proton validates the draft on Save. After a verified readback, the remaining {m.Members.Length-1} rules will be disabled, not deleted. No existing messages are processed. An encrypted recovery file is saved first.\n\nContinue?","Confirm filter merge",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         mergeTransaction=true;web.Enabled=false;
         string? recovery=null;
         try{
@@ -206,8 +207,8 @@ if(b.length!==1)return {ok:false,error:'Proton discard confirmation unavailable'
             await EditExact(m.Members[0],intermediate[m.Members[0].Order-1],original);
             var actual=await Fresh(route);
             if(!MergeSafety.SameList(actual,intermediate))throw new InvalidOperationException("Saved rule or surrounding rules did not match the draft. No originals disabled.");
-            foreach(var member in m.Members.Skip(1)){
-                Say($"Verified combined rule; disabling original {member.Order-m.Members[0].Order} of {m.Members.Length-1}...");
+            int retired=0;foreach(var member in m.Members.Skip(1)){
+                Say($"Verified combined rule; disabling original {++retired} of {m.Members.Length-1}...");
                 await ToggleExact(actual[member.Order-1],actual);
                 actual=actual.Select(x=>x.Id==member.Id?x with{Enabled=false}:x).ToArray();
             }
